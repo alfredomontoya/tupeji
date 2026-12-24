@@ -1,5 +1,5 @@
 ﻿import { createServer } from "node:http";
-import { webhookCallback } from "grammy";
+import { webhookCallback, type Bot } from "grammy";
 import { env } from "./config/env.js";
 import { createBot } from "./telegram/bot.js";
 import { handleStart, handleHelp, handleCancel } from "./telegram/handlers/basic.js";
@@ -11,6 +11,7 @@ import {
   handleDeudaIdentifierText,
 } from "./telegram/handlers/deuda.js";
 import { ruatDeudaSessionManager } from "./services/ruatDeudaSessionManager.js";
+import { fetchBotToken, isBackendUnavailable, sendBotHeartbeat } from "./services/backendClient.js";
 import { getSession, pruneExpired } from "./search/sessionStore.js";
 import type { MyContext } from "./telegram/bot.js";
 
@@ -23,22 +24,9 @@ const commandHandlers: Record<string, (ctx: MyContext) => Promise<void>> = {
   deuda: handleDeudaCommand,
 };
 
-async function main(): Promise<void> {
-  const bot = createBot();
+function buildBot(token: string): Bot<MyContext> {
+  const bot = createBot(token);
   bindRuatDeudaCaptchaFlow(bot);
-
-  let shuttingDown = false;
-  const shutdown = async (): Promise<void> => {
-    if (shuttingDown) return;
-    shuttingDown = true;
-    try {
-      await ruatDeudaSessionManager.shutdown();
-    } finally {
-      process.exit(0);
-    }
-  };
-  process.once("SIGINT", () => { void shutdown(); });
-  process.once("SIGTERM", () => { void shutdown(); });
 
   bot.use(async (ctx, next) => {
     if (ctx.message?.text) {
@@ -91,10 +79,92 @@ async function main(): Promise<void> {
     console.error("bot error", err.error);
   });
 
+  return bot;
+}
+
+async function main(): Promise<void> {
+  let shuttingDown = false;
+  let activeBot: Bot<MyContext> | null = null;
+  let activeStart: Promise<void> | null = null;
+  let activeToken: string | null = null;
+  let switching = false;
+
+  const shutdown = async (): Promise<void> => {
+    if (shuttingDown) return;
+    shuttingDown = true;
+    try {
+      if (activeBot) {
+        await activeBot.stop();
+        await activeStart?.catch(() => {});
+      }
+      await ruatDeudaSessionManager.shutdown();
+    } finally {
+      process.exit(0);
+    }
+  };
+  process.once("SIGINT", () => { void shutdown(); });
+  process.once("SIGTERM", () => { void shutdown(); });
+
+  const applyPollingToken = async (token: string, source: "database" | "env"): Promise<void> => {
+    if (shuttingDown || switching) return;
+    if (activeToken === token && activeBot?.isRunning()) return;
+    switching = true;
+    try {
+      const next = buildBot(token);
+      // Validar primero: si el token es inválido, el polling anterior sigue activo.
+      await next.api.getMe();
+      await next.api.deleteWebhook({ drop_pending_updates: false });
+
+      if (activeBot) {
+        console.log("[bot] BOT_TOKEN actualizado en el panel; reiniciando polling...");
+        await activeBot.stop();
+        await activeStart?.catch(() => {});
+        activeBot = null;
+        activeStart = null;
+      }
+      activeToken = token;
+      activeBot = next;
+      activeStart = next.start({
+        drop_pending_updates: false,
+        onStart: async (me) => {
+          console.log(`Bot @${me.username} listo (polling · token ${source})`);
+          try {
+            await sendBotHeartbeat({ username: me.username, token_source: source, mode: "polling" });
+          } catch (err) {
+            if (!isBackendUnavailable(err)) console.error("[bot] heartbeat error", err);
+          }
+        },
+      });
+      activeStart.catch((err) => {
+        if (!shuttingDown) console.error("[bot] polling detenido", err);
+      });
+    } catch (err) {
+      console.error("[bot] no se pudo iniciar polling con el token actual", err);
+    } finally {
+      switching = false;
+    }
+  };
+
+  const resolveToken = async (): Promise<{ token: string | null; source: "database" | "env" }> => {
+    try {
+      const cfg = await fetchBotToken();
+      if (cfg.bot_token) return { token: cfg.bot_token, source: "database" };
+    } catch (err) {
+      if (!isBackendUnavailable(err)) console.error("[bot] error leyendo token del backend", err);
+    }
+    return { token: env.BOT_TOKEN || null, source: "env" };
+  };
+
   setInterval(() => pruneExpired(env.SESSION_TTL_MINUTES), 5 * 60 * 1000).unref();
 
+  const initial = await resolveToken();
+
   if (env.BOT_MODE === "webhook") {
+    const token = initial.token;
+    if (!token) throw new Error("BOT_TOKEN requerido en .env o en /admin/bot para modo webhook");
     if (!env.WEBHOOK_URL) throw new Error("WEBHOOK_URL es requerido en modo webhook");
+
+    const bot = buildBot(token);
     const secret = env.WEBHOOK_SECRET || undefined;
     const handler = webhookCallback(bot, "http", { secretToken: secret });
     const server = createServer((req, res) => {
@@ -114,16 +184,41 @@ async function main(): Promise<void> {
     });
     server.listen(env.PORT, async () => {
       await bot.api.setWebhook(env.WEBHOOK_URL, { secret_token: secret });
-      console.log("bot-tupeji webhook listening on :" + env.PORT);
+      const me = await bot.api.getMe();
+      console.log("bot-tupeji webhook listening on :" + env.PORT + " @" + me.username);
+      await sendBotHeartbeat({
+        username: me.username,
+        token_source: initial.source,
+        mode: "webhook",
+      }).catch((err) => console.error("[bot] heartbeat error", err));
     });
-  } else {
-    await bot.api.deleteWebhook({ drop_pending_updates: false });
-    console.log("bot-tupeji started in polling mode");
-    await bot.start({
-      drop_pending_updates: false,
-      onStart: (me) => console.log("Bot @" + me.username + " listo (polling)"),
-    });
+    return;
   }
+
+  // Modo polling: consulta periódicamente el token cifrado en BD y lo aplica en caliente.
+  if (!initial.token) {
+    console.warn("[bot] Sin BOT_TOKEN; configurá uno en /admin/bot o en .env");
+  } else {
+    await applyPollingToken(initial.token, initial.source);
+  }
+
+  const pollToken = async (): Promise<void> => {
+    if (shuttingDown) return;
+    try {
+      const current = await resolveToken();
+      if (current.token) {
+        await applyPollingToken(current.token, current.source);
+        await sendBotHeartbeat({
+          username: activeBot?.botInfo?.username ?? null,
+          token_source: current.source,
+          mode: "polling",
+        });
+      }
+    } catch (err) {
+      console.error("[bot] config poll error", err instanceof Error ? err.message : err);
+    }
+  };
+  setInterval(() => { void pollToken(); }, env.TOKEN_POLL_SECONDS * 1000).unref();
 }
 
 main().catch((err) => {

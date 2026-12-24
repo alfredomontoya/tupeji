@@ -2,8 +2,10 @@ import "dotenv/config";
 import { z } from "zod";
 
 const envSchema = z.object({
-  BOT_TOKEN: z.string().min(1, "BOT_TOKEN es requerido"),
+  // Opcional: el token se obtiene cifrado desde el backend (/api/bot/config/token).
+  BOT_TOKEN: z.string().optional().default(""),
   BOT_MODE: z.enum(["polling", "webhook"]).default("polling"),
+  TOKEN_POLL_SECONDS: z.coerce.number().int().min(3).max(300).default(15),
   BACKEND_URL: z.string().url().default("http://localhost:8001"),
   BOT_API_SECRET: z.string().min(1, "BOT_API_SECRET es requerido"),
   WEBHOOK_URL: z.string().optional().default(""),

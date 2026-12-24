@@ -24,7 +24,7 @@ copy .env.example .env
 
 Variables en `.env`:
 
-- `BOT_TOKEN`: token de @BotFather
+- `BOT_TOKEN`: respaldo local opcional; el token principal se actualiza cifrado desde `/admin/bot` del backend y el bot lo adopta en caliente cada `TOKEN_POLL_SECONDS` (15 s por defecto, modo polling)
 - `BACKEND_URL`: `http://localhost:8001`
 - `BOT_API_SECRET`: debe coincidir con `BOT_API_SECRET` de `backend-tupeji/.env`
 - `RUAT_DEUDA_FALLBACK_IP`: IP fija de `ruat.gob.bo` si el DNS local falla

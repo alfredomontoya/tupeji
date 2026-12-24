@@ -16,6 +16,7 @@
                     <a href="{{ route('web.usuarios.index') }}" class="hover:text-slate-300 @if(request()->routeIs('web.usuarios.*')) underline @endif">Usuarios y roles</a>
                     <a href="{{ route('web.aplicaciones.index') }}" class="hover:text-slate-300 @if(request()->routeIs('web.aplicaciones.*')) underline @endif">Aplicaciones</a>
                     <a href="{{ route('web.bitacora.index') }}" class="hover:text-slate-300 @if(request()->routeIs('web.bitacora.*')) underline @endif">Bitácora</a>
+                    <a href="{{ route('web.bot.index') }}" class="hover:text-slate-300 @if(request()->routeIs('web.bot.*')) underline @endif">Token del bot</a>
                 </div>
             </div>
             <form method="POST" action="{{ route('web.logout') }}">

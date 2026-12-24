@@ -60,6 +60,8 @@ Route::prefix('bot')->middleware(['bot.secret', 'throttle:bot'])->group(function
     Route::post('/placas/consulta', [BotPlateLookupController::class, 'consultar']);
     Route::post('/consultas/registrar', [BotPlateLookupController::class, 'registrar']);
     Route::get('/config/credentials', [BotConfigController::class, 'credentials']);
+    Route::get('/config/token', [BotConfigController::class, 'token']);
+    Route::post('/config/heartbeat', [BotConfigController::class, 'heartbeat']);
     Route::post('/bitacora/consultar', [BotBitacoraController::class, 'consultar']);
 
     // Consulta pública de deuda: sin vínculo, sin rol, sin credenciales.

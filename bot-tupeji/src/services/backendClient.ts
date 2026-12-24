@@ -30,6 +30,28 @@ export async function syncDeuda(input: {
   return data;
 }
 
+export type BotTokenConfig = {
+  bot_token: string | null;
+  source: "database" | "env";
+  bot_username: string | null;
+  updated_at: string | null;
+};
+
+/** Obtiene el BOT_TOKEN cifrado en BD del backend (solo con X-Bot-Secret). */
+export async function fetchBotToken(): Promise<BotTokenConfig> {
+  const { data } = await http.get<BotTokenConfig>("/api/bot/config/token", { timeout: 5000 });
+  return data;
+}
+
+/** Informa al backend qué token/modo está usando el bot para mostrarlo en /admin/bot. */
+export async function sendBotHeartbeat(input: {
+  username?: string | null;
+  token_source: "database" | "env";
+  mode: "polling" | "webhook";
+}): Promise<void> {
+  await http.post("/api/bot/config/heartbeat", input, { timeout: 5000 });
+}
+
 /** Registra la consulta pública de deuda en la bitácora del backend (sin vínculo). */
 export async function logPublicDeuda(input: {
   telegram_user_id: number;
