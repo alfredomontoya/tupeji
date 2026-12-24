@@ -1,0 +1,14 @@
+.env
+.env.*
+!.env.example
+vendor/
+node_modules/
+dist/
+.data/
+bot-tupeji/storage/
+backend-tupeji/storage/logs/
+backend-tupeji/storage/framework/cache/
+backend-tupeji/storage/framework/sessions/
+backend-tupeji/storage/framework/views/
+.phpunit.result.cache
+*.log

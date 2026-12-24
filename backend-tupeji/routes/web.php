@@ -1,0 +1,28 @@
+<?php
+
+use App\Http\Controllers\Web\WebAppCredentialController;
+use App\Http\Controllers\Web\WebAuthController;
+use App\Http\Controllers\Web\WebBitacoraController;
+use App\Http\Controllers\Web\WebUserController;
+use Illuminate\Support\Facades\Route;
+
+Route::get('/', fn () => redirect()->route('web.login'));
+
+Route::get('/login', [WebAuthController::class, 'showLogin'])->name('web.login');
+Route::post('/login', [WebAuthController::class, 'login'])->name('web.login.store');
+Route::post('/logout', [WebAuthController::class, 'logout'])->name('web.logout');
+
+Route::middleware(['web', 'web.admin'])->prefix('admin')->name('web.')->group(function (): void {
+    Route::get('/usuarios', [WebUserController::class, 'index'])->name('usuarios.index');
+    Route::get('/usuarios/crear', [WebUserController::class, 'create'])->name('usuarios.create');
+    Route::post('/usuarios', [WebUserController::class, 'store'])->name('usuarios.store');
+    Route::get('/usuarios/{user}/editar', [WebUserController::class, 'edit'])->name('usuarios.edit');
+    Route::put('/usuarios/{user}', [WebUserController::class, 'update'])->name('usuarios.update');
+    Route::delete('/usuarios/{user}', [WebUserController::class, 'destroy'])->name('usuarios.destroy');
+
+    Route::get('/aplicaciones', [WebAppCredentialController::class, 'index'])->name('aplicaciones.index');
+    Route::post('/aplicaciones/{app}', [WebAppCredentialController::class, 'store'])->name('aplicaciones.store');
+    Route::delete('/aplicaciones/{app}', [WebAppCredentialController::class, 'destroy'])->name('aplicaciones.destroy');
+
+    Route::get('/bitacora', [WebBitacoraController::class, 'index'])->name('bitacora.index');
+});
