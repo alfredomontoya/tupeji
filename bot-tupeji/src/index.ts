@@ -185,6 +185,7 @@ async function main(): Promise<void> {
   let activeStart: Promise<void> | null = null;
   let activeToken: string | null = null;
   let switching = false;
+  let httpServer: ReturnType<typeof createServer> | null = null;
 
   const shutdown = async (): Promise<void> => {
     if (shuttingDown) return;
@@ -195,6 +196,21 @@ async function main(): Promise<void> {
       if (activeBot) {
         await activeBot.stop();
         await activeStart?.catch(() => {});
+      }
+
+      if (httpServer?.listening) {
+        await new Promise<void>((resolve, reject) => {
+          httpServer?.close((err) => {
+            if (err) {
+              reject(err);
+              return;
+            }
+
+            resolve();
+          });
+        }).catch((err) => {
+          console.error("[health] error cerrando servidor HTTP", err);
+        });
       }
 
       await ruatDeudaSessionManager.shutdown();
@@ -380,7 +396,9 @@ async function main(): Promise<void> {
       res.writeHead(404).end();
     });
 
-    server.listen(env.PORT, '0.0.0.0', async () => {
+    httpServer = server;
+
+    server.listen(env.PORT, "0.0.0.0", async () => {
       await bot.api.setWebhook(env.WEBHOOK_URL, {
         secret_token: secret,
       });
@@ -407,6 +425,38 @@ async function main(): Promise<void> {
 
     return;
   }
+
+  // En polling también abrimos un puerto HTTP para que Render Web Service
+  // detecte que el servicio está escuchando.
+  const healthServer = createServer((req, res) => {
+    const pathname = req.url?.split("?")[0];
+
+    if (req.method === "GET" && pathname === "/health") {
+      res.writeHead(200, {
+        "content-type": "application/json",
+      });
+
+      res.end(JSON.stringify({
+        status: "ok",
+        mode: "polling",
+        bot: activeBot?.isRunning() ? "running" : "starting",
+      }));
+
+      return;
+    }
+
+    res.writeHead(404).end();
+  });
+
+  httpServer = healthServer;
+
+  healthServer.on("error", (err) => {
+    console.error("[health] error en servidor HTTP", err);
+  });
+
+  healthServer.listen(env.PORT, "0.0.0.0", () => {
+    console.log(`[health] servidor HTTP escuchando en :${env.PORT} (polling)`);
+  });
 
   // Modo polling: consulta periódicamente el token cifrado en BD
   // y lo aplica en caliente.
