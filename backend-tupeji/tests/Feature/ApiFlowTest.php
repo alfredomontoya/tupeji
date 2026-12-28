@@ -5,6 +5,7 @@ namespace Tests\Feature;
 use App\Models\User;
 use App\Models\Vehicle;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\DB;
 use Tests\TestCase;
 
 class ApiFlowTest extends TestCase
@@ -29,6 +30,25 @@ class ApiFlowTest extends TestCase
         $this->getJson('/api/health')
             ->assertOk()
             ->assertJsonPath('status', 'ok');
+    }
+
+    public function test_health_reports_degraded_when_database_is_unavailable(): void
+    {
+        config()->set('database.connections.sqlite_broken', [
+            'driver' => 'sqlite',
+            'database' => 'C:\\no-existe\\tupeji-health-test.sqlite',
+            'prefix' => '',
+        ]);
+        DB::setDefaultConnection('sqlite_broken');
+
+        try {
+            $this->getJson('/api/health')
+                ->assertStatus(503)
+                ->assertJsonPath('status', 'degraded')
+                ->assertJsonPath('database', 'down');
+        } finally {
+            DB::setDefaultConnection('sqlite');
+        }
     }
 
     public function test_login_rejects_invalid_credentials(): void

@@ -4,7 +4,9 @@ use App\Http\Controllers\Web\WebAppCredentialController;
 use App\Http\Controllers\Web\WebAuthController;
 use App\Http\Controllers\Web\WebBitacoraController;
 use App\Http\Controllers\Web\WebBotSettingsController;
+use App\Http\Controllers\Web\WebDeudaController;
 use App\Http\Controllers\Web\WebUserController;
+use App\Http\Controllers\Web\WebVehicleController;
 use Illuminate\Support\Facades\Route;
 
 Route::get('/', fn () => redirect()->route('web.login'));
@@ -26,6 +28,9 @@ Route::middleware(['web', 'web.admin'])->prefix('admin')->name('web.')->group(fu
     Route::delete('/aplicaciones/{app}', [WebAppCredentialController::class, 'destroy'])->name('aplicaciones.destroy');
 
     Route::get('/bitacora', [WebBitacoraController::class, 'index'])->name('bitacora.index');
+    Route::get('/vehiculos', [WebVehicleController::class, 'index'])->name('vehiculos.index');
+    Route::get('/deudas', [WebDeudaController::class, 'index'])->name('deudas.index');
+    Route::get('/deudas/{deuda}', [WebDeudaController::class, 'show'])->name('deudas.show');
 
     Route::get('/bot', [WebBotSettingsController::class, 'index'])->name('bot.index');
     Route::post('/bot', [WebBotSettingsController::class, 'store'])->name('bot.store');

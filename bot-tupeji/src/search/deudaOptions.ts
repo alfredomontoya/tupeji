@@ -24,7 +24,9 @@ const CRITERIO_ALIASES: Record<string, DeudaCriterio> = {
   PANT: "PANT",
   "PLACA ANTERIOR": "PANT",
   ANTERIOR: "PANT",
+  ANT: "PANT",
   COPO: "COPO",
+  COP: "COPO",
 };
 
 export const DEUDA_CRITERIO_MAX_LEN: Record<DeudaCriterio, number> = {
@@ -65,9 +67,12 @@ export function detectDeudaSelection(args: string[]): DeudaSelection {
 
   const raw = cleanIdentifier(parts[0]);
   // /deuda PTA847EAY, /deuda POL18378095, etc. (prefijo junto al dato)
-  const prefixed = raw.match(/^(PTA|POL|PANT|COPO)([A-Z0-9]{3,15})$/);
-  if (prefixed && isDeudaCriterio(prefixed[1]) && prefixed[2].length <= DEUDA_CRITERIO_MAX_LEN[prefixed[1]]) {
-    return { kind: "resolved", criterio: prefixed[1], identificador: prefixed[2] };
+  const prefixed = raw.match(/^(PTA|POL|PANT|COPO|COP|ANT)([A-Z0-9]{3,15})$/);
+  if (prefixed) {
+    const criterio = CRITERIO_ALIASES[prefixed[1]];
+    if (criterio && prefixed[2].length <= DEUDA_CRITERIO_MAX_LEN[criterio]) {
+      return { kind: "resolved", criterio, identificador: prefixed[2] };
+    }
   }
   if (!/^[A-Z0-9]{3,15}$/.test(raw)) {
     return { kind: "invalid", message: "Formato no válido. Usá /deuda <placa | póliza | placa anterior | COPO> <dato>." };
@@ -81,6 +86,10 @@ export function detectDeudaSelection(args: string[]): DeudaSelection {
   // Placa anterior al reemplaque: ABC123
   if (/^[A-Z]{3}\d{3}$/.test(raw)) {
     return { kind: "resolved", criterio: "PANT", identificador: raw };
+  }
+  // Número corto (3–4 cifras): COPO directo, sin doble búsqueda.
+  if (/^\d{3,4}$/.test(raw)) {
+    return { kind: "resolved", criterio: "COPO", identificador: raw };
   }
   // Número puro: puede ser póliza o COPO.
   if (/^\d{5,15}$/.test(raw)) {

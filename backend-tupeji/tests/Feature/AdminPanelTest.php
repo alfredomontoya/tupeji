@@ -340,7 +340,7 @@ class AdminPanelTest extends TestCase
         }
     }
 
-    public function test_web_bitacora_defaults_to_logged_in_admin_for_today(): void
+    public function test_web_bitacora_defaults_to_all_users_including_public_queries(): void
     {
         $admin = User::query()->where('username', 'amontoya')->firstOrFail();
         ConsultationLog::query()->create([
@@ -352,11 +352,22 @@ class AdminPanelTest extends TestCase
             'comando' => '/historial',
             'estatus' => 'ok',
         ]);
+        ConsultationLog::query()->create([
+            'user_id' => null,
+            'telegram_user_id' => 8597175113,
+            'username' => 'público',
+            'aplicacion' => 'RUAT',
+            'dato_consultado' => 'POL 18378095',
+            'comando' => '/deuda',
+            'estatus' => 'empty',
+        ]);
 
         $this->actingAs($admin)
             ->get('/admin/bitacora')
             ->assertOk()
             ->assertSee('847EAY')
-            ->assertSee('/historial');
+            ->assertSee('/historial')
+            ->assertSee('POL 18378095')
+            ->assertSee('/deuda');
     }
 }

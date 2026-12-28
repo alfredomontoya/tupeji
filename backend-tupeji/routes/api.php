@@ -14,9 +14,19 @@ use App\Http\Controllers\Api\BotSyncController;
 use App\Http\Controllers\Api\BotVehicleController;
 use App\Http\Controllers\Api\RuatTestController;
 use App\Http\Controllers\Api\VehicleController;
+use Illuminate\Http\JsonResponse;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Route;
 
-Route::get('/health', fn () => response()->json(['status' => 'ok']));
+Route::get('/health', function (): JsonResponse {
+    try {
+        DB::select('select 1');
+    } catch (Throwable) {
+        return response()->json(['status' => 'degraded', 'database' => 'down'], 503);
+    }
+
+    return response()->json(['status' => 'ok']);
+});
 
 Route::prefix('auth')->group(function (): void {
     Route::post('/register', [AuthController::class, 'register']);

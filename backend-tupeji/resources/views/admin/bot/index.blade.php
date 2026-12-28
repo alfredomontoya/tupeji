@@ -6,6 +6,7 @@
     @php
         $lastSeen = is_array($runtime) && !empty($runtime['last_seen_at']) ? \Carbon\Carbon::parse($runtime['last_seen_at']) : null;
         $online = $lastSeen !== null && $lastSeen->gt(now()->subSeconds(45));
+        $logEnabled = $online && (($runtime['log_enabled'] ?? true) !== false);
     @endphp
 
     <div class="mb-6">
@@ -39,9 +40,18 @@
                 <p class="text-xs text-slate-500">Actualizado: {{ $updatedAt?->format('d/m/y H:i:s') }}</p>
             @else
                 <p class="mt-1 text-sm font-semibold text-amber-700">No configurado</p>
-                <p class="text-xs text-slate-500">El bot usa <code>BOT_TOKEN</code> de .env</p>
+                <p class="text-xs text-slate-500">El bot usa <code>BOT_TOKEN</code> de .env o cache local</p>
             @endif
         </div>
+    </div>
+
+    <div class="mb-6 rounded-lg border px-4 py-3 text-sm shadow {{ $logEnabled ? 'border-emerald-300 bg-emerald-50 text-emerald-900' : 'border-amber-300 bg-amber-100 text-amber-900' }}">
+        @if ($logEnabled)
+            <strong>● Bitácora activa</strong> · El bot está conectado y registra las consultas públicas de deuda en el backend.
+        @else
+            <strong>○ Bitácora inactiva</strong> · Sin conexión reciente del bot: las consultas públicas de deuda siguen funcionando en RUAT, pero no se registran en el servidor.
+        @endif
+        <span class="ml-2 text-xs">Modo público: <code>offline_first</code></span>
     </div>
 
     <div class="max-w-2xl rounded-lg bg-white p-6 shadow">

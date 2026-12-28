@@ -5,6 +5,7 @@ import {
   detectDeudaSelection,
   isDeudaCriterio,
   type DeudaCriterio,
+  type DeudaSelection,
 } from "../../search/deudaOptions.js";
 import { newEventId, nowIso } from "../../search/offline/util.js";
 import {
@@ -23,6 +24,8 @@ import {
   logPublicDeuda,
   syncDeuda,
 } from "../../services/backendClient.js";
+import { backendStatus } from "../../services/backendStatus.js";
+import { env } from "../../config/env.js";
 import { escapeHtml, formatDeudaResult } from "../../ui/messages.js";
 import { deudaCriterionKeyboard } from "../../ui/keyboards.js";
 import {
@@ -33,16 +36,18 @@ import type { MyContext } from "../bot.js";
 
 const USO_DEUDA = [
   "Uso: /deuda <placa | póliza | placa anterior | COPO>",
-  "Ejemplos:",
-  "  /deuda 847EAY           (PLACA PTA)",
-  "  /deuda POL 18378095     (PÓLIZA)",
-  "  /deuda ABC123           (PLACA ANTERIOR)",
-  "  /deuda COPO 912345      (COPO)",
-  "  /deuda 123456789        (PÓLIZA + COPO)",
-  "  /deuda                  (elegir criterio)",
+  "También podés escribir el dato directo, sin barra:",
+  "  pta 847EAY      (PLACA PTA)",
+  "  pol 18378095    (PÓLIZA)",
+  "  ant SCZ123      (PLACA ANTERIOR)",
+  "  cop 912345      (COPO)",
+  "  847EAY          (PLACA PTA)",
+  "  1234            (COPO directo, 3–4 cifras)",
+  "  18378095        (PÓLIZA → si no hay resultados, COPO)",
+  "  /deuda          (elegir criterio)",
 ].join("\n");
 
-type PersistedState = "saved" | "duplicate" | "error" | "skipped";
+type PersistedState = "saved" | "duplicate" | "offline" | "error" | "skipped";
 
 type DeudaBatch = {
   telegramUserId: number;
@@ -56,7 +61,7 @@ type DeudaBatch = {
 
 const deudaBatches = new Map<number, DeudaBatch>();
 
-function ensureSession(ctx: MyContext): SearchSession {
+export function ensureSession(ctx: MyContext): SearchSession {
   const chatId = ctx.chat?.id ?? 0;
   const existing = getSession(chatId);
   if (existing) return existing;
@@ -98,13 +103,15 @@ export function bindRuatDeudaCaptchaFlow(bot: Bot<MyContext>): void {
         { caption, parse_mode: "HTML" },
       );
 
-      await bot.api.sendDocument(
-        challenge.telegramUserId,
-        new InputFile(image, "captcha.png"),
-        {
-          caption: "📎 Captcha sin compresión (abrilo si la imagen inline no se lee completa)",
-        },
-      );
+      if (env.BOT_CAPTCHA_SEND_DOCUMENT === "1" || env.BOT_CAPTCHA_SEND_DOCUMENT === "true") {
+        await bot.api.sendDocument(
+          challenge.telegramUserId,
+          new InputFile(image, "captcha.png"),
+          {
+            caption: "📎 Captcha sin compresión (abrilo si la imagen inline no se lee completa)",
+          },
+        );
+      }
     },
   );
 }
@@ -151,20 +158,24 @@ async function startDeudaQuery(
     return true;
   } catch (err) {
     console.error("ruat deuda begin error", err);
+    const motivo = (err instanceof Error ? err.message : String(err))
+      .replace(/\s+/g, " ")
+      .slice(0, 220);
     await progress?.finish("⚠️ No se pudo abrir la consulta de deuda en RUAT");
     await ctx.reply(
-      "No pude iniciar la consulta de deuda en RUAT. Intentá nuevamente en unos minutos.",
+      `No pude iniciar la consulta de deuda en RUAT (${motivo}). Intentá nuevamente en unos minutos.`,
     );
     return false;
   }
 }
 
 /**
- * Inicia el siguiente criterio de una consulta doble.
+ * Inicia el siguiente criterio de una consulta numérica ambigua.
  *
  * El administrador RUAT mantiene una sola sesión CAPTCHA pendiente.
  * Por eso esta función se ejecuta únicamente después de que submitCaptcha()
  * haya terminado y el administrador haya cerrado la sesión anterior.
+ * PÓLIZA tiene prioridad: COPO solo se consulta si PÓLIZA no encontró registros.
  */
 async function startNextBatchQuery(
   ctx: MyContext,
@@ -174,6 +185,7 @@ async function startNextBatchQuery(
 
   while (batch.index < batch.criterios.length) {
     const criterio = batch.criterios[batch.index];
+    const esFallbackCopo = criterio === "COPO" && batch.index > 0 && batch.criterios[batch.index - 1] === "POL";
 
     session.query = batch.identificador;
     session.pending = null;
@@ -182,10 +194,15 @@ async function startNextBatchQuery(
 
     try {
       await ctx.reply(
-        `🔎 Consulta ${batch.index + 1} de ${batch.criterios.length}: `
-        + `<b>${escapeHtml(DEUDA_CRITERIO_LABEL[criterio])}</b> · `
-        + `<code>${escapeHtml(batch.identificador)}</code>\n\n`
-        + "Preparando CAPTCHA de RUAT...",
+        esFallbackCopo
+          ? `🔎 No se encontraron registros por <b>PÓLIZA</b>. Ahora probamos `
+            + `<b>${escapeHtml(DEUDA_CRITERIO_LABEL[criterio])}</b> · `
+            + `<code>${escapeHtml(batch.identificador)}</code>\n\n`
+            + "Preparando CAPTCHA de RUAT..."
+          : `🔎 Consulta ${batch.index + 1} de ${batch.criterios.length}: `
+            + `<b>${escapeHtml(DEUDA_CRITERIO_LABEL[criterio])}</b> · `
+            + `<code>${escapeHtml(batch.identificador)}</code>\n\n`
+            + "Preparando CAPTCHA de RUAT...",
         { parse_mode: "HTML" },
       );
 
@@ -199,7 +216,7 @@ async function startNextBatchQuery(
         deudaBatches.delete(batch.telegramUserId);
         await ctx.reply(
           "⏳ No puedo iniciar la siguiente búsqueda porque todavía existe otra verificación CAPTCHA pendiente. "
-          + "La consulta doble quedó detenida. Respondé el CAPTCHA pendiente o usá /cancelar.",
+          + "La consulta de deuda quedó detenida. Respondé el CAPTCHA pendiente o usá /cancelar.",
         );
         return;
       }
@@ -218,13 +235,18 @@ async function startNextBatchQuery(
       );
 
       batch.index++;
+
+      // Un fallo técnico al iniciar PÓLIZA no debe disparar COPO automáticamente.
+      if (criterio === "POL") {
+        break;
+      }
     }
   }
 
   await finishDeudaBatch(ctx, batch);
 }
 
-/** Envía el resumen final de las consultas PÓLIZA + COPO. */
+/** Envía el resumen final de la consulta numérica (PÓLIZA → COPO). */
 async function finishDeudaBatch(
   ctx: MyContext,
   batch: DeudaBatch,
@@ -260,7 +282,7 @@ async function startDeudaBatch(
 
   if (deudaBatches.has(tgId)) {
     await ctx.reply(
-      "Ya tenés una consulta doble en proceso. Completá el CAPTCHA pendiente antes de iniciar otra.",
+      "Ya tenés una consulta de deuda en proceso. Completá el CAPTCHA pendiente antes de iniciar otra.",
     );
     return;
   }
@@ -278,10 +300,10 @@ async function startDeudaBatch(
   deudaBatches.set(tgId, batch);
 
   await ctx.reply(
-    `🔎 El dato <code>${escapeHtml(identificador)}</code> se consultará con dos criterios:\n\n`
-    + "1. 📄 PÓLIZA\n"
-    + "2. 🔢 COPO\n\n"
-    + "Las búsquedas se realizarán una después de la otra. Primero resolvé el CAPTCHA de PÓLIZA; después recibirás el CAPTCHA de COPO.",
+    `🔎 El dato <code>${escapeHtml(identificador)}</code> se buscará primero por `
+    + "<b>📄 PÓLIZA</b>.\n"
+    + "Si no se encuentran registros, se consultará automáticamente por <b>🔢 COPO</b>.\n\n"
+    + "Resolvé el CAPTCHA que te envío a continuación.",
     { parse_mode: "HTML" },
   );
 
@@ -301,21 +323,12 @@ export function cancelDeudaBatch(telegramUserId?: number): void {
   deudaBatches.delete(telegramUserId);
 }
 
-/** Comando público: sin vínculo, sin roles y sin credenciales. */
-export async function handleDeudaCommand(ctx: MyContext): Promise<void> {
-  const tgId = ctx.from?.id;
-  if (!tgId) return;
-
-  const text = (ctx.message?.text ?? "").trim();
-  const args = text
-    .replace(/^\/deuda(?:@[\w_]+)?/i, "")
-    .trim()
-    .split(/\s+/)
-    .filter(Boolean);
-
-  const selection = detectDeudaSelection(args);
-  const session = ensureSession(ctx);
-
+/** Ejecuta una selección de criterio/dato compartida por /deuda y por texto directo. */
+export async function runDeudaSelection(
+  ctx: MyContext,
+  selection: DeudaSelection,
+  session: SearchSession,
+): Promise<void> {
   session.updatedAt = Date.now();
   setSession(session);
 
@@ -356,6 +369,21 @@ export async function handleDeudaCommand(ctx: MyContext): Promise<void> {
     selection.criterio,
     selection.identificador,
   );
+}
+
+/** Comando público: sin vínculo, sin roles y sin credenciales. */
+export async function handleDeudaCommand(ctx: MyContext): Promise<void> {
+  const tgId = ctx.from?.id;
+  if (!tgId) return;
+
+  const text = (ctx.message?.text ?? "").trim();
+  const args = text
+    .replace(/^\/deuda(?:@[\w_]+)?/i, "")
+    .trim()
+    .split(/\s+/)
+    .filter(Boolean);
+
+  await runDeudaSelection(ctx, detectDeudaSelection(args), ensureSession(ctx));
 }
 
 /** Procesa los callbacks del selector de criterio (dcr / dcs) y cancelación (hcancel). */
@@ -491,6 +519,10 @@ async function persistPublicResult(
   estatus: "ok" | "empty" | "error",
   durationMs: number,
 ): Promise<PersistedState> {
+  if (!backendStatus.isOnline() && !(await backendStatus.check())) {
+    return "offline";
+  }
+
   let persisted: PersistedState = "skipped";
 
   if (estatus === "ok") {
@@ -507,10 +539,10 @@ async function persistPublicResult(
         ? "duplicate"
         : "saved";
     } catch (err) {
-      if (!isBackendUnavailable(err)) {
-        console.error("sync deuda error", err);
+      if (isBackendUnavailable(err)) {
+        return "offline";
       }
-
+      console.error("sync deuda error", err);
       persisted = "error";
     }
   }
@@ -524,9 +556,10 @@ async function persistPublicResult(
       duracion_ms: durationMs,
     });
   } catch (err) {
-    if (!isBackendUnavailable(err)) {
-      console.error("log publico deuda error", err);
+    if (isBackendUnavailable(err)) {
+      return "offline";
     }
+    console.error("log publico deuda error", err);
   }
 
   return persisted;
@@ -561,8 +594,8 @@ function buildDeudaPayload(deuda: {
  * Procesa la respuesta del CAPTCHA público.
  *
  * En una consulta individual, entrega el resultado inmediatamente.
- * En una consulta doble, guarda el resultado actual y solo después
- * inicia el siguiente criterio.
+ * En un dato numérico ambiguo, prioriza PÓLIZA: si encuentra registros
+ * termina ahí; solo si no encuentra (empty) pasa a COPO.
  */
 export async function handleRuatDeudaCaptchaReply(
   ctx: MyContext,
@@ -622,7 +655,19 @@ export async function handleRuatDeudaCaptchaReply(
 
     const nota = persisted === "saved" || persisted === "duplicate"
       ? ""
-      : "\n\n<i>Consulta en vivo · sin registro en servidor</i>";
+      : persisted === "offline"
+        ? "\n\n<i>Consulta en vivo · bitácora inactiva (sin conexión al servidor)</i>"
+        : "\n\n<i>Consulta en vivo · sin registro en servidor</i>";
+
+    if (batch && batch.criterios[batch.index] === "POL") {
+      // PÓLIZA encontró resultados: no se consulta COPO.
+      deudaBatches.delete(tgId);
+      await ctx.reply(
+        formatDeudaResult(deuda) + nota,
+        { parse_mode: "HTML" },
+      );
+      return true;
+    }
 
     if (batch) {
       batch.resultados.push(
@@ -692,6 +737,13 @@ export async function handleRuatDeudaCaptchaReply(
 
     if (batch) {
       const criterio = batch.criterios[batch.index];
+
+      // Un error/expiración en PÓLIZA no es "no encontrado": no se consulta COPO.
+      if (criterio === "POL") {
+        deudaBatches.delete(tgId);
+        await ctx.reply(mensaje);
+        return true;
+      }
 
       batch.resultados.push(
         `❌ <b>${escapeHtml(DEUDA_CRITERIO_LABEL[criterio])}</b>\n`

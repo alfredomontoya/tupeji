@@ -33,14 +33,18 @@ class BotConfigController extends Controller
     {
         $validated = $request->validate([
             'username' => ['nullable', 'string', 'max:64'],
-            'token_source' => ['nullable', 'string', 'in:database,env'],
+            'token_source' => ['nullable', 'string', 'in:database,env,cache'],
             'mode' => ['nullable', 'string', 'max:20'],
+            'public_mode' => ['nullable', 'string', 'in:offline_first'],
+            'log_enabled' => ['nullable', 'boolean'],
         ]);
 
         BotSetting::setValue('bot_runtime', json_encode([
             'username' => $validated['username'] ?? null,
             'token_source' => $validated['token_source'] ?? 'env',
             'mode' => $validated['mode'] ?? 'polling',
+            'public_mode' => $validated['public_mode'] ?? 'offline_first',
+            'log_enabled' => (bool) ($validated['log_enabled'] ?? true),
             'last_seen_at' => now()->toISOString(),
         ], JSON_UNESCAPED_SLASHES));
 

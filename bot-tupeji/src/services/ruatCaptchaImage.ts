@@ -116,7 +116,7 @@ export function upscaleCaptchaPng(buffer: Buffer, factor = 4): Buffer {
     return Buffer.concat([
       PNG_SIGNATURE,
       chunk("IHDR", ihdr),
-      chunk("IDAT", zlib.deflateSync(scaledRaw, { level: 9 })),
+      chunk("IDAT", zlib.deflateSync(scaledRaw, { level: 6 })),
       chunk("IEND", Buffer.alloc(0)),
     ]);
   } catch {

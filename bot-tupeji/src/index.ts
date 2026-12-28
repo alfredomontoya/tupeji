@@ -6,6 +6,8 @@ import {
   handleStart,
   handleHelp,
   handleCancel,
+  handleEstado,
+  handleBitacora,
 } from "./telegram/handlers/basic.js";
 import {
   handleDeudaCommand,
@@ -13,13 +15,22 @@ import {
   handleRuatDeudaCaptchaReply,
   handleDeudaCriterionCallback,
   handleDeudaIdentifierText,
+  runDeudaSelection,
+  ensureSession,
 } from "./telegram/handlers/deuda.js";
+import { detectDeudaSelection } from "./search/deudaOptions.js";
 import { ruatDeudaSessionManager } from "./services/ruatDeudaSessionManager.js";
 import {
   fetchBotToken,
   isBackendUnavailable,
   sendBotHeartbeat,
 } from "./services/backendClient.js";
+import {
+  clearCachedToken,
+  readCachedToken,
+  writeCachedToken,
+} from "./services/tokenCache.js";
+import { backendStatus } from "./services/backendStatus.js";
 import { getSession, pruneExpired } from "./search/sessionStore.js";
 import type { MyContext } from "./telegram/bot.js";
 
@@ -30,6 +41,8 @@ const commandHandlers: Record<string, (ctx: MyContext) => Promise<void>> = {
   cancelar: handleCancel,
   cancel: handleCancel,
   deuda: handleDeudaCommand,
+  estado: handleEstado,
+  bitacora: handleBitacora,
 };
 
 function buildBot(token: string): Bot<MyContext> {
@@ -108,7 +121,10 @@ function buildBot(token: string): Bot<MyContext> {
   });
 
   // Procesamiento de respuestas CAPTCHA.
-  bot.on("message:text", handleRuatDeudaCaptchaReply);
+  bot.on("message:text", async (ctx, next) => {
+    const handled = await handleRuatDeudaCaptchaReply(ctx);
+    if (!handled) await next();
+  });
 
   // Procesamiento del identificador después de elegir un criterio.
   bot.on("message:text", async (ctx, next) => {
@@ -136,6 +152,24 @@ function buildBot(token: string): Bot<MyContext> {
     if (!handled) {
       return next();
     }
+  });
+
+  // Consulta directa al escribir solo el dato (sin /deuda).
+  // Va al final para no interceptar comandos, CAPTCHA ni identificador pendiente.
+  bot.on("message:text", async (ctx, next) => {
+    const tgId = ctx.from?.id;
+    const text = (ctx.message?.text ?? "").trim();
+
+    if (!tgId || !text || text.startsWith("/")) return next();
+    if (ruatDeudaSessionManager.hasPendingCaptcha(tgId)) return next();
+
+    const session = getSession(ctx.chat?.id ?? 0);
+    if (session?.pending) return next();
+
+    const selection = detectDeudaSelection([text]);
+    if (selection.kind !== "resolved" && selection.kind !== "ambiguous") return next();
+
+    await runDeudaSelection(ctx, selection, ensureSession(ctx));
   });
 
   bot.catch((err) => {
@@ -179,7 +213,7 @@ async function main(): Promise<void> {
 
   const applyPollingToken = async (
     token: string,
-    source: "database" | "env",
+    source: "database" | "env" | "cache",
   ): Promise<void> => {
     if (shuttingDown || switching) return;
 
@@ -229,7 +263,7 @@ async function main(): Promise<void> {
             });
           } catch (err) {
             if (!isBackendUnavailable(err)) {
-              console.error("[bot] heartbeat error", err);
+              console.error("[bot] heartbeat error", err instanceof Error ? err.message : err);
             }
           }
         },
@@ -252,23 +286,36 @@ async function main(): Promise<void> {
 
   const resolveToken = async (): Promise<{
     token: string | null;
-    source: "database" | "env";
+    source: "database" | "env" | "cache";
   }> => {
     try {
       const cfg = await fetchBotToken();
 
       if (cfg.bot_token) {
+        writeCachedToken(cfg.bot_token);
+
         return {
           token: cfg.bot_token,
           source: "database",
         };
       }
+
+      // El administrador eliminó el token de BD: no resurrectar el cache local.
+      clearCachedToken();
     } catch (err) {
       if (!isBackendUnavailable(err)) {
         console.error(
           "[bot] error leyendo token del backend",
           err,
         );
+      }
+
+      const cached = readCachedToken();
+      if (cached) {
+        return {
+          token: cached,
+          source: "cache",
+        };
       }
     }
 
@@ -333,7 +380,7 @@ async function main(): Promise<void> {
       res.writeHead(404).end();
     });
 
-    server.listen(env.PORT, async () => {
+    server.listen(env.PORT, '0.0.0.0', async () => {
       await bot.api.setWebhook(env.WEBHOOK_URL, {
         secret_token: secret,
       });
@@ -352,7 +399,9 @@ async function main(): Promise<void> {
         token_source: initial.source,
         mode: "webhook",
       }).catch((err) => {
-        console.error("[bot] heartbeat error", err);
+        if (!isBackendUnavailable(err)) {
+          console.error("[bot] heartbeat error", err instanceof Error ? err.message : err);
+        }
       });
     });
 
@@ -384,17 +433,25 @@ async function main(): Promise<void> {
           current.source,
         );
 
-        await sendBotHeartbeat({
-          username: activeBot?.botInfo?.username ?? null,
-          token_source: current.source,
-          mode: "polling",
-        });
+        // El heartbeat es best-effort: si el backend está caído no se reintenta
+        // ni se ensucia la consola en cada ciclo de polling.
+        if (backendStatus.isOnline()) {
+          await sendBotHeartbeat({
+            username: activeBot?.botInfo?.username ?? null,
+            token_source: current.source,
+            mode: "polling",
+          });
+        }
       }
     } catch (err) {
-      console.error(
-        "[bot] config poll error",
-        err instanceof Error ? err.message : err,
-      );
+      if (isBackendUnavailable(err)) {
+        backendStatus.recordResponse(false);
+      } else {
+        console.error(
+          "[bot] config poll error",
+          err instanceof Error ? err.message : err,
+        );
+      }
     }
   };
 
