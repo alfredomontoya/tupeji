@@ -18,6 +18,7 @@ Route::post('/logout', [WebAuthController::class, 'logout'])->name('web.logout')
 Route::middleware(['web', 'web.admin'])->prefix('admin')->name('web.')->group(function (): void {
     Route::get('/usuarios', [WebUserController::class, 'index'])->name('usuarios.index');
     Route::get('/usuarios/crear', [WebUserController::class, 'create'])->name('usuarios.create');
+    Route::get('/usuarios/{user}', [WebUserController::class, 'show'])->name('usuarios.show');
     Route::post('/usuarios', [WebUserController::class, 'store'])->name('usuarios.store');
     Route::get('/usuarios/{user}/editar', [WebUserController::class, 'edit'])->name('usuarios.edit');
     Route::put('/usuarios/{user}', [WebUserController::class, 'update'])->name('usuarios.update');
@@ -28,7 +29,9 @@ Route::middleware(['web', 'web.admin'])->prefix('admin')->name('web.')->group(fu
     Route::delete('/aplicaciones/{app}', [WebAppCredentialController::class, 'destroy'])->name('aplicaciones.destroy');
 
     Route::get('/bitacora', [WebBitacoraController::class, 'index'])->name('bitacora.index');
+    Route::get('/bitacora/{log}', [WebBitacoraController::class, 'show'])->name('bitacora.show');
     Route::get('/vehiculos', [WebVehicleController::class, 'index'])->name('vehiculos.index');
+    Route::get('/vehiculos/{vehicle}', [WebVehicleController::class, 'show'])->name('vehiculos.show');
     Route::get('/deudas', [WebDeudaController::class, 'index'])->name('deudas.index');
     Route::get('/deudas/{deuda}', [WebDeudaController::class, 'show'])->name('deudas.show');
 

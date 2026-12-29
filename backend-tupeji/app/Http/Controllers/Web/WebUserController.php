@@ -18,6 +18,7 @@ class WebUserController extends Controller
     public function index(Request $request): View
     {
         $q = trim((string) $request->query('q', ''));
+        $perPage = $this->resolvePerPage($request);
         $users = User::query()
             ->with(['roles', 'telegramLinks'])
             ->when($q !== '', function ($query) use ($q): void {
@@ -30,14 +31,30 @@ class WebUserController extends Controller
                 });
             })
             ->orderBy('id')
-            ->paginate(15)
+            ->paginate($perPage)
             ->withQueryString();
 
-        return view('admin.users.index', [
+        $data = [
             'users' => $users,
             'q' => $q,
+            'perPage' => $perPage,
+            'perPageOptions' => $this->perPageOptions(),
+        ];
+
+        if ($request->ajax()) {
+            return view('admin.partials.lists.usuarios', $data);
+        }
+
+        return view('admin.users.index', $data + [
             'roles' => Role::query()->orderBy('id')->get(),
         ]);
+    }
+
+    public function show(User $user): View
+    {
+        $user->load(['roles', 'telegramLinks']);
+
+        return view('admin.users.show', ['user' => $user]);
     }
 
     public function create(): View

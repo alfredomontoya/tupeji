@@ -6,6 +6,16 @@
 
         <title>{{ config('app.name', 'Laravel') }}</title>
 
+        @php($faviconVersion = filemtime(public_path('favicon_io/favicon.ico')) ?: 1)
+        <link rel="icon" href="{{ asset('favicon_io/favicon.ico') }}?v={{ $faviconVersion }}" sizes="any">
+        <link rel="icon" type="image/png" sizes="16x16" href="{{ asset('favicon_io/favicon-16x16.png') }}?v={{ $faviconVersion }}">
+        <link rel="icon" type="image/png" sizes="32x32" href="{{ asset('favicon_io/favicon-32x32.png') }}?v={{ $faviconVersion }}">
+        <link rel="icon" type="image/png" sizes="192x192" href="{{ asset('favicon_io/android-chrome-192x192.png') }}?v={{ $faviconVersion }}">
+        <link rel="icon" type="image/png" sizes="512x512" href="{{ asset('favicon_io/android-chrome-512x512.png') }}?v={{ $faviconVersion }}">
+        <link rel="apple-touch-icon" sizes="180x180" href="{{ asset('favicon_io/apple-touch-icon.png') }}?v={{ $faviconVersion }}">
+        <link rel="manifest" href="{{ asset('favicon_io/site.webmanifest') }}?v={{ $faviconVersion }}">
+        <meta name="theme-color" content="#20283b">
+
         @fonts
 
         <!-- Styles / Scripts -->

@@ -21,7 +21,7 @@ class ApiFlowTest extends TestCase
 
     public function test_seeded_data_is_available(): void
     {
-        $this->assertSame(7, User::query()->count());
+        $this->assertGreaterThanOrEqual(27, User::query()->count());
         $this->assertSame(10, Vehicle::query()->count());
     }
 

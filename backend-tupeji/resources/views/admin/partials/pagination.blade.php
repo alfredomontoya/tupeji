@@ -1,38 +1,38 @@
 @if ($paginator->hasPages())
-    <nav class="flex flex-wrap items-center justify-between gap-3 rounded-lg bg-white px-4 py-3 shadow" aria-label="Paginación">
-        <div class="text-sm text-slate-600">
+    <nav class="pagination-bar" aria-label="Paginación">
+        <div class="pagination-info">
             @if ($paginator->total() > 0)
-                Mostrando <span class="font-medium">{{ $paginator->firstItem() }}</span>–<span class="font-medium">{{ $paginator->lastItem() }}</span> de <span class="font-medium">{{ $paginator->total() }}</span>
+                Mostrando <strong>{{ $paginator->firstItem() }}–{{ $paginator->lastItem() }}</strong> de <strong>{{ $paginator->total() }}</strong>
             @else
                 Sin resultados
             @endif
         </div>
-        <div class="flex flex-wrap items-center gap-1">
+        <div class="pagination-controls">
             @if ($paginator->onFirstPage())
-                <span class="rounded border border-slate-200 px-3 py-1.5 text-sm text-slate-400">Anterior</span>
+                <span class="page-btn is-disabled" aria-disabled="true">{{ __('pagination.previous') }}</span>
             @else
-                <a href="{{ $paginator->previousPageUrl() }}" class="rounded border border-slate-300 px-3 py-1.5 text-sm hover:bg-slate-50">Anterior</a>
+                <a href="{{ $paginator->previousPageUrl() }}" class="page-btn" rel="prev">{{ __('pagination.previous') }}</a>
             @endif
 
             @foreach ($elements as $element)
                 @if (is_string($element))
-                    <span class="px-2 py-1.5 text-sm text-slate-400">{{ $element }}</span>
+                    <span class="page-ellipsis" aria-hidden="true">{{ $element }}</span>
                 @endif
                 @if (is_array($element))
                     @foreach ($element as $page => $url)
                         @if ($page == $paginator->currentPage())
-                            <span class="rounded bg-slate-900 px-3 py-1.5 text-sm font-medium text-white">{{ $page }}</span>
+                            <span class="page-btn is-current" aria-current="page">{{ $page }}</span>
                         @else
-                            <a href="{{ $url }}" class="rounded border border-slate-300 px-3 py-1.5 text-sm hover:bg-slate-50">{{ $page }}</a>
+                            <a href="{{ $url }}" class="page-btn page-number" aria-label="Página {{ $page }}">{{ $page }}</a>
                         @endif
                     @endforeach
                 @endif
             @endforeach
 
             @if ($paginator->hasMorePages())
-                <a href="{{ $paginator->nextPageUrl() }}" class="rounded border border-slate-300 px-3 py-1.5 text-sm hover:bg-slate-50">Siguiente</a>
+                <a href="{{ $paginator->nextPageUrl() }}" class="page-btn" rel="next">{{ __('pagination.next') }}</a>
             @else
-                <span class="rounded border border-slate-200 px-3 py-1.5 text-sm text-slate-400">Siguiente</span>
+                <span class="page-btn is-disabled" aria-disabled="true">{{ __('pagination.next') }}</span>
             @endif
         </div>
     </nav>

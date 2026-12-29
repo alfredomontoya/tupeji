@@ -32,6 +32,7 @@ import {
 } from "./services/tokenCache.js";
 import { backendStatus } from "./services/backendStatus.js";
 import { getSession, pruneExpired } from "./search/sessionStore.js";
+import { handleLandingRequest, type BotRuntimeState } from "./ui/landingPage.js";
 import type { MyContext } from "./telegram/bot.js";
 
 const commandHandlers: Record<string, (ctx: MyContext) => Promise<void>> = {
@@ -184,8 +185,18 @@ async function main(): Promise<void> {
   let activeBot: Bot<MyContext> | null = null;
   let activeStart: Promise<void> | null = null;
   let activeToken: string | null = null;
+  let activeTokenSource: "database" | "env" | "cache" | null = null;
   let switching = false;
   let httpServer: ReturnType<typeof createServer> | null = null;
+  const startedAt = Date.now();
+
+  const runtimeState = (): BotRuntimeState => ({
+    mode: env.BOT_MODE,
+    isRunning: activeBot?.isRunning() ?? false,
+    username: activeBot?.botInfo?.username ?? null,
+    tokenSource: activeTokenSource,
+    startedAt,
+  });
 
   const shutdown = async (): Promise<void> => {
     if (shuttingDown) return;
@@ -262,6 +273,7 @@ async function main(): Promise<void> {
       }
 
       activeToken = token;
+      activeTokenSource = source;
       activeBot = next;
 
       activeStart = next.start({
@@ -364,6 +376,8 @@ async function main(): Promise<void> {
     }
 
     const bot = buildBot(token);
+    activeBot = bot;
+    activeTokenSource = initial.source;
     const secret = env.WEBHOOK_SECRET || undefined;
 
     const handler = webhookCallback(bot, "http", {
@@ -371,29 +385,40 @@ async function main(): Promise<void> {
     });
 
     const server = createServer((req, res) => {
-      if (req.url === "/health") {
-        res.writeHead(200, {
-          "content-type": "application/json",
-        });
+      void (async () => {
+        if (await handleLandingRequest(req, res, runtimeState())) {
+          return;
+        }
 
-        res.end(JSON.stringify({
-          status: "ok",
-          mode: "webhook",
-        }));
+        if (req.url === "/health") {
+          res.writeHead(200, {
+            "content-type": "application/json",
+          });
 
-        return;
-      }
+          res.end(JSON.stringify({
+            status: "ok",
+            mode: "webhook",
+          }));
 
-      if (req.method === "POST") {
-        handler(req, res).catch((e) => {
-          console.error("webhook handler error", e);
+          return;
+        }
+
+        if (req.method === "POST") {
+          handler(req, res).catch((e) => {
+            console.error("webhook handler error", e);
+            res.writeHead(500).end();
+          });
+
+          return;
+        }
+
+        res.writeHead(404).end();
+      })().catch((err) => {
+        console.error("[web] error", err);
+        if (!res.headersSent) {
           res.writeHead(500).end();
-        });
-
-        return;
-      }
-
-      res.writeHead(404).end();
+        }
+      });
     });
 
     httpServer = server;
@@ -429,23 +454,34 @@ async function main(): Promise<void> {
   // En polling también abrimos un puerto HTTP para que Render Web Service
   // detecte que el servicio está escuchando.
   const healthServer = createServer((req, res) => {
-    const pathname = req.url?.split("?")[0];
+    void (async () => {
+      if (await handleLandingRequest(req, res, runtimeState())) {
+        return;
+      }
 
-    if (req.method === "GET" && pathname === "/health") {
-      res.writeHead(200, {
-        "content-type": "application/json",
-      });
+      const pathname = req.url?.split("?")[0];
 
-      res.end(JSON.stringify({
-        status: "ok",
-        mode: "polling",
-        bot: activeBot?.isRunning() ? "running" : "starting",
-      }));
+      if (req.method === "GET" && pathname === "/health") {
+        res.writeHead(200, {
+          "content-type": "application/json",
+        });
 
-      return;
-    }
+        res.end(JSON.stringify({
+          status: "ok",
+          mode: "polling",
+          bot: activeBot?.isRunning() ? "running" : "starting",
+        }));
 
-    res.writeHead(404).end();
+        return;
+      }
+
+      res.writeHead(404).end();
+    })().catch((err) => {
+      console.error("[health] error", err);
+      if (!res.headersSent) {
+        res.writeHead(500).end();
+      }
+    });
   });
 
   httpServer = healthServer;

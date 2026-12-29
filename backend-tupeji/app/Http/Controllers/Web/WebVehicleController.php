@@ -14,10 +14,7 @@ class WebVehicleController extends Controller
     public function index(Request $request): View
     {
         $q = trim((string) $request->query('q', ''));
-        $perPage = (int) $request->query('per_page', 25);
-        if (! in_array($perPage, [15, 25, 50, 100], true)) {
-            $perPage = 25;
-        }
+        $perPage = $this->resolvePerPage($request);
 
         $tokens = TextNormalizer::tokenize($q);
         $exact = mb_strtoupper(TextNormalizer::normalize($q));
@@ -61,11 +58,23 @@ class WebVehicleController extends Controller
             ? $vehicles->total()
             : (clone $query)->toBase()->reorder()->count();
 
-        return view('admin.vehicles.index', [
+        $data = [
             'vehicles' => $vehicles,
             'q' => $q,
             'perPage' => $perPage,
+            'perPageOptions' => $this->perPageOptions(),
             'total' => $total,
-        ]);
+        ];
+
+        if ($request->ajax()) {
+            return view('admin.partials.lists.vehiculos', $data);
+        }
+
+        return view('admin.vehicles.index', $data);
+    }
+
+    public function show(Vehicle $vehicle): View
+    {
+        return view('admin.vehicles.show', ['vehicle' => $vehicle]);
     }
 }

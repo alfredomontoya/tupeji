@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Web;
 
 use App\Http\Controllers\Controller;
 use App\Models\BotSetting;
+use App\Models\ConsultationLog;
 use App\Services\ConsultationLogQuery;
 use Illuminate\Contracts\Pagination\LengthAwarePaginator;
 use Illuminate\Http\Request;
@@ -22,6 +23,7 @@ class WebBitacoraController extends Controller
         $filtro = (string) $request->query('filtro', 'hoy');
         $fecha = trim((string) $request->query('fecha', ''));
         $fechaFin = trim((string) $request->query('fecha_fin', ''));
+        $perPage = $this->resolvePerPage($request);
 
         if (! in_array($filtro, ['hoy', 'mes', 'fecha', 'rango'], true)) {
             $filtro = 'hoy';
@@ -60,13 +62,13 @@ class WebBitacoraController extends Controller
             /** @var LengthAwarePaginator $logs */
             $logs = $query
                 ->select(['id', 'user_id', 'username', 'aplicacion', 'dato_consultado', 'comando', 'estatus', 'fecha_hora'])
-                ->paginate(25)
+                ->paginate($perPage)
                 ->withQueryString();
         } catch (InvalidArgumentException $exception) {
             $error = $exception->getMessage();
         }
 
-        return view('admin.bitacora.index', [
+        $data = [
             'usuario' => $usuario,
             'filtro' => $filtro,
             'fecha' => $fecha,
@@ -76,8 +78,24 @@ class WebBitacoraController extends Controller
             'hasta' => $hasta,
             'error' => $error,
             'resumen' => $resumen,
+            'perPage' => $perPage,
+            'perPageOptions' => $this->perPageOptions(),
+        ];
+
+        if ($request->ajax()) {
+            return view('admin.partials.lists.bitacora', $data);
+        }
+
+        return view('admin.bitacora.index', $data + [
             'bitacoraActiva' => $this->bitacoraActiva(),
         ]);
+    }
+
+    public function show(ConsultationLog $log): View
+    {
+        $log->loadMissing('user');
+
+        return view('admin.bitacora.show', ['log' => $log]);
     }
 
     private function bitacoraActiva(): bool

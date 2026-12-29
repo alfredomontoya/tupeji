@@ -9,8 +9,8 @@ use Illuminate\Support\Facades\DB;
 class UserSeeder extends Seeder
 {
     /**
-     * Usuarios de prueba. La contraseña se hashea automáticamente
-     * gracias al cast `hashed` del modelo User.
+     * Usuarios de prueba creados con UserFactory. La contraseña se hashea
+     * automáticamente gracias al cast `hashed` del modelo User.
      */
     public function run(): void
     {
@@ -122,10 +122,10 @@ class UserSeeder extends Seeder
         ];
 
         foreach ($users as $data) {
-            $user = User::query()->firstOrCreate(
-                ['username' => $data['username']],
-                $data,
-            );
+            // Usa UserFactory para generar los campos faltantes y mantener
+            // el seeder idempotente si se ejecuta más de una vez.
+            $user = User::query()->where('username', $data['username'])->first()
+                ?? User::factory()->create($data);
 
             foreach ($assignments[$data['username']] ?? [] as $slug) {
                 if (isset($roleIds[$slug])) {
@@ -133,5 +133,8 @@ class UserSeeder extends Seeder
                 }
             }
         }
+
+        // 20 usuarios aleatorios sin roles asignados en la tabla pivote role_user.
+        User::factory()->count(50)->create();
     }
 }

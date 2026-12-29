@@ -13,10 +13,7 @@ class WebDeudaController extends Controller
     public function index(Request $request): View
     {
         $q = trim((string) $request->query('q', ''));
-        $perPage = (int) $request->query('per_page', 25);
-        if (! in_array($perPage, [15, 25, 50, 100], true)) {
-            $perPage = 25;
-        }
+        $perPage = $this->resolvePerPage($request);
 
         $query = BotSourceSnapshot::query()
             ->with(['user:id,username'])
@@ -40,12 +37,19 @@ class WebDeudaController extends Controller
             ? $snapshots->total()
             : (clone $query)->toBase()->reorder()->count();
 
-        return view('admin.deudas.index', [
+        $data = [
             'snapshots' => $snapshots,
             'q' => $q,
             'perPage' => $perPage,
+            'perPageOptions' => $this->perPageOptions(),
             'total' => $total,
-        ]);
+        ];
+
+        if ($request->ajax()) {
+            return view('admin.partials.lists.deudas', $data);
+        }
+
+        return view('admin.deudas.index', $data);
     }
 
     public function show(BotSourceSnapshot $deuda): View
