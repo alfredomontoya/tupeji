@@ -12,9 +12,9 @@ class BotSettingsTest extends TestCase
 {
     use RefreshDatabase;
 
-    private const TOKEN_1 = '9025151171:AAFvHkhkILuJgq0G4XzRyY4eUFbEKAsDbl4';
+    private const TOKEN_1 = '123456789:TEST_TOKEN_AAAAAAAAAAAAAAAAAAAAAAAAAAAA';
 
-    private const TOKEN_2 = '9025151172:AAFvHkhkILuJgq0G4XzRyY4eUFbEKAsDbl5';
+    private const TOKEN_2 = '987654321:TEST_TOKEN_BBBBBBBBBBBBBBBBBBBBBBBBBB';
 
     protected function setUp(): void
     {
@@ -52,7 +52,7 @@ class BotSettingsTest extends TestCase
         Http::fake([
             'api.telegram.org/bot*' => Http::response([
                 'ok' => true,
-                'result' => ['id' => 9025151171, 'is_bot' => true, 'username' => 'tupeji_bot'],
+                'result' => ['id' => 123456789, 'is_bot' => true, 'username' => 'tupeji_bot'],
             ]),
         ]);
 
